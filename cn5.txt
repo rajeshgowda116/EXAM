@@ -1,0 +1,82 @@
+import java.util.concurrent.*;
+import java.util.Random;
+
+public class SlidingWindowProtocol {
+    private static final int WINDOW_SIZE=4, MAX_FRAMES=10;
+    private static final Random random=new Random();
+
+    static class Sender {
+        private int base=0, nextSeqNum=0;
+        private final ExecutorService executor=Executors.newFixedThreadPool(WINDOW_SIZE);
+
+        public void sendFrame(int seqNum) {
+            System.out.println("Sender: Sending frame "+seqNum);
+            try { Thread.sleep(500); } catch(InterruptedException e) {}
+            if(random.nextDouble()>0.2)
+                System.out.println("Sender: Frame "+seqNum+" sent.");
+            else
+                System.out.println("Sender: Frame "+seqNum+" lost.");
+        }
+
+        public synchronized void receiveAck(int ackNum) {
+            if(ackNum>=base) {
+                System.out.println("Sender: Acknowledgment received for frame "+ackNum);
+                base=ackNum+1;
+            }
+        }
+
+        public void slideWindow() {
+            while(base<MAX_FRAMES) {
+                if(nextSeqNum<base+WINDOW_SIZE && nextSeqNum<MAX_FRAMES) {
+                    sendFrame(nextSeqNum++);
+                }
+                if(base<nextSeqNum) {
+                    try { Thread.sleep(2000); }
+                    catch(InterruptedException e) { e.printStackTrace(); }
+                }
+            }
+        }
+
+        public void run() {
+            slideWindow();
+            executor.shutdown();
+        }
+    }
+
+    static class Receiver {
+        private final Sender sender;
+
+        public Receiver(Sender sender) { this.sender=sender; }
+
+        public void receiveFrame(int seqNum) {
+            try { Thread.sleep(500); } catch(InterruptedException e) {}
+            System.out.println("Receiver: Received frame "+seqNum);
+            if(random.nextDouble()>0.1) {
+                System.out.println("Receiver: Frame "+seqNum+" is correct, sending acknowledgment.");
+                sendAck(seqNum);
+            } else
+                System.out.println("Receiver: Frame "+seqNum+" corrupted, discarding.");
+        }
+
+        public void sendAck(int ackNum) {
+            System.out.println("Receiver: Sending acknowledgment for frame "+ackNum);
+            sender.receiveAck(ackNum);
+        }
+
+        public void run() {
+            int seqNum=0;
+            while(seqNum<MAX_FRAMES) receiveFrame(seqNum++);
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        Sender sender=new Sender();
+        Receiver receiver=new Receiver(sender);
+        Thread receiverThread=new Thread(()->receiver.run());
+        receiverThread.start();
+        sender.run();
+        receiverThread.join();
+        System.out.println("Simulation completed.");
+    }
+}
+
